@@ -173,7 +173,7 @@ class CoatSurface {
 constructor(canvas,cols,rows){
 this.canvas=canvas;this.cols=cols;this.rows=rows;this.inverseIterations=3;
 Object.assign(this,surfaceGrid(cols,rows));
-this.gl=canvas.getContext('webgl',{alpha:true,depth:false,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:true,powerPreference:'low-power'});
+this.gl=canvas.getContext('webgl',{alpha:true,depth:false,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false});
 if(this.gl){
 this.initGL();
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;});
@@ -818,7 +818,6 @@ this.photo=document.createElement('canvas');this.ink=this.photo.getContext('2d')
 this.shape=[];
 }
 setSections(pixels,nodes){
-this.tex=texture(pixels);
 const edges=[0,...nodes.map(n=>stripOrigin+n.arc*photoWidth),pixels.width];
 this.visible=[];
 for(let i=1;i<edges.length;i++){
@@ -836,11 +835,11 @@ const n=nodes[i],normal=socket.normals[i];
 for(const off of [-.031,.031])
 joint.push(...socket.seat(i,off,0,n.u+off*normal.x,n.v+off*normal.y));
 }
-const moved=!this.lastJoint || joint.some((v,i)=>Math.abs(v-this.lastJoint[i])*W*d>.26);
+const moved=!this.lastJoint || joint.some((v,i)=>Math.abs(v-this.lastJoint[i])*W*d>.65);
 const changed=moved || this.image!==tail.image || this.w!==W || this.d!==d ||
 nodes.some((n,i)=>!this.shape[i] || Math.max(Math.abs(n.u-this.shape[i].u),
 Math.abs(n.v-this.shape[i].v),n.r*Math.abs(n.widthScale-this.shape[i].widthScale),
-Math.abs(n.furTravel-this.shape[i].furTravel))>.36/(W*d));
+Math.abs(n.furTravel-this.shape[i].furTravel))>.75/(W*d));
 if(changed){
 this.lastJoint=joint;this.image=tail.image;this.w=W;this.d=d;
 this.shape=nodes.map(n=>({u:n.u,v:n.v,widthScale:n.widthScale,furTravel:n.furTravel}));
@@ -855,22 +854,10 @@ this.photo.height=Math.ceil(Math.max(neededH,this.photo.height)/64)*64;
 }
 this.usedW=neededW;this.usedH=neededH;
 const c=this.ink;
-const region={x:-this.left*d,y:-this.top*d,w:W*d};
-if(region.w<=photoWidth){
-let buffer=this.buffer;
-if(!buffer || neededW>buffer.width || neededH>buffer.height){
-const w=Math.ceil(Math.max(neededW,buffer?.width??0)/64)*64;
-const h=Math.ceil(Math.max(neededH,buffer?.height??0)/64)*64;
-buffer=this.buffer=c.createImageData(w,h);
-}
-buffer.data.fill(0,0,4*buffer.width*neededH);
-drawSections(region,tail,socket,this.visible,(a,b,e)=>rasterTriangle(buffer,this.tex,a,b,e,d));
-c.putImageData(buffer,0,0,0,0,neededW,neededH);
-}else{
-c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,this.photo.width,this.photo.height);
+c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,neededW,neededH);
 c.setTransform(d,0,0,d,0,0);
+c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
 drawSections({x:-this.left,y:-this.top,w:W},tail,socket,this.visible,(a,b,e)=>drawTriangle(c,tail.image,a,b,e));
-}
 }
 g.drawImage(this.photo,0,0,this.usedW,this.usedH,view.x+this.left,view.y+this.top,this.usedW/d,this.usedH/d);
 }
@@ -960,7 +947,7 @@ const shoulders=.45*smooth(.270,.440,u);
 return (cheeks+neck+shoulders)*(1-smooth(.56,.744,u));
 }
 const metric=935/1517;
-const nx=76,ny=48;
+const nx=56,ny=36;
 const longCoats=new Set(['ragdoll','siberian','norwegian']);
 function guardHairFlow(surface,vertices){
 const {src,sw:w,sh:h}=surface,flow=new Float32Array(vertices.length*2);
@@ -1349,7 +1336,7 @@ nap*=1-.70*v.pale;
 }
 out[0]=v.x+dx;out[1]=v.y+(this.thickness-1)*v.spread+dy;out[2]=shade;out[3]=nap;
 }
-draw(view,input,dt=1/60){
+draw(view,input,dt=1/60,toLayer=true){
 if(!this.surface.img)return this.tip;
 dt=clamp(Number.isFinite(dt)?dt:1/60,.0001,.075);
 this.tick(dt,input,view.reduced);this.tailPose(dt,view.reduced);
@@ -1405,6 +1392,7 @@ this.xy[j+1]=this.surface.sample(this.guardBase,x,y,1);
 this.socket.update(this.surface,this.xy,this.light);
 this.hasMesh=true;
 this.surface.draw(view,this.xy,this.light,this.raised,hasRaised,!input && this.tailMoving(0));
+if(toLayer){
 if(this.canvas.width!==this.body.width || this.canvas.height!==this.body.height){
 this.canvas.width=this.body.width;this.canvas.height=this.body.height;
 }
@@ -1412,6 +1400,7 @@ const g=this.ink;
 g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,this.canvas.width,this.canvas.height);
 g.setTransform(view.dpr,0,0,view.dpr,0,0);this.tailPhoto.draw(g,view,this.tail,this.socket);
 g.setTransform(1,0,0,1,0,0);g.drawImage(this.body,0,0);
+}
 this.move(this.weights(input?.u??s.x,input?.v??s.y),0,o);
 const tip=this.tip;
 tip.u=o[0];tip.v=o[1];tip.load=clamp(s.load);tip.lift=clamp(s.lift);
@@ -1444,25 +1433,24 @@ const w=view.width,h=view.height,d=view.dpr;
 const W=Math.round(w*d),H=Math.round(h*d);
 if(this.skin.width!==W || this.skin.height!==H){
 this.skin.width=W;this.skin.height=H;
-this.softTint.width=Math.max(1,Math.round(w*.24));this.softTint.height=Math.max(1,Math.round(h*.24));
-this.tightTint.width=Math.max(1,Math.round(w*.42));this.tightTint.height=Math.max(1,Math.round(h*.42));
+this.tightTint.width=Math.max(1,Math.round(w*.24));this.tightTint.height=Math.max(1,Math.round(h*.24));
+this.softTint.width=Math.max(1,Math.round(w*.11));this.softTint.height=Math.max(1,Math.round(h*.11));
 }
 const g=this.ink,qs=this.soft,qt=this.tight;
 g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);g.setTransform(d,0,0,d,0,0);
 g.save();paint(g);g.restore();
-const sw=this.softTint.width,sh=this.softTint.height;
-qs.clearRect(0,0,sw,sh);qs.filter='blur('+Math.max(1.2,w*(.0020+.0022*altitude))+'px)';
-qs.drawImage(this.skin,0,0,sw,sh);qs.filter='none';
-qs.globalCompositeOperation='source-in';qs.fillStyle='#35241a';qs.fillRect(0,0,sw,sh);
-qs.globalCompositeOperation='source-over';
 const tw=this.tightTint.width,th=this.tightTint.height;
-const contactAlpha=(.26+.14*load)*(1-altitude)*(1-altitude);
-if(contactAlpha>.006){
-qt.clearRect(0,0,tw,th);qt.filter='blur('+Math.max(.55,w*.00085)+'px)';
-qt.drawImage(this.skin,0,0,tw,th);qt.filter='none';
+qt.globalCompositeOperation='source-over';
+qt.clearRect(0,0,tw,th);
+qt.imageSmoothingEnabled=true;
+qt.drawImage(this.skin,0,0,tw,th);
 qt.globalCompositeOperation='source-in';qt.fillStyle='#2b1c13';qt.fillRect(0,0,tw,th);
 qt.globalCompositeOperation='source-over';
-}
+const sw=this.softTint.width,sh=this.softTint.height;
+qs.clearRect(0,0,sw,sh);
+qs.imageSmoothingEnabled=true;
+qs.drawImage(this.tightTint,0,0,sw,sh);
+const contactAlpha=(.26+.14*load)*(1-altitude)*(1-altitude);
 ctx.save();
 ctx.globalAlpha=.25*(1-.26*altitude);
 ctx.drawImage(this.softTint,w*(.0036+.0065*altitude),w*(.0052+.0105*altitude),w,h);
@@ -1572,19 +1560,20 @@ const right=Math.ceil(Math.max(...poly.map(v=>v[0]))), bottom=Math.ceil(Math.max
 const img=canvas(right-left,bottom-top),ctx=img.getContext('2d');
 ctx.translate(-left,-top);path(ctx,poly);ctx.clip();ctx.drawImage(photo,0,0);
 const pixels=ctx.getImageData(0,0,img.width,img.height).data;
-const grid=[],triangles=[];
-const cols=Math.ceil(img.width/31),rows=Math.ceil(img.height/29);
-for(let y=0;y<=rows;y++)for(let x=0;x<=cols;x++)grid.push([left+img.width*x/cols,top+img.height*y/rows]);
+const grid=[],quads=[];
+const cols=Math.max(2,Math.ceil(img.width/56)),rows=Math.max(3,Math.ceil(img.height/50));
+const cellW=img.width/cols,cellH=img.height/rows;
+for(let y=0;y<=rows;y++)for(let x=0;x<=cols;x++)grid.push([left+cellW*x,top+cellH*y]);
 for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
 let opaque=false;
-const x1=Math.min(img.width-1,Math.ceil((x+1)*img.width/cols));
-const y1=Math.min(img.height-1,Math.ceil((y+1)*img.height/rows));
-for(let iy=Math.floor(y*img.height/rows);iy<=y1&&!opaque;iy+=2)
-for(let ix=Math.floor(x*img.width/cols);ix<=x1;ix+=2)
+const x1=Math.min(img.width-1,Math.ceil((x+1)*cellW));
+const y1=Math.min(img.height-1,Math.ceil((y+1)*cellH));
+for(let iy=Math.floor(y*cellH);iy<=y1&&!opaque;iy+=2)
+for(let ix=Math.floor(x*cellW);ix<=x1;ix+=2)
 if(pixels[(iy*img.width+ix)*4+3]>1){opaque=true;break}
 if(opaque){
 const j=y*(cols+1)+x;
-triangles.push([j,j+1,j+cols+1],[j+cols+1,j+1,j+cols+2]);
+quads.push([j,j+1,j+cols+1,j+cols+2,x*cellW,y*cellH]);
 }
 }
 const f=fingers[i],toneSteps=12;
@@ -1632,7 +1621,7 @@ if(erase>0)d[idx+3]=Math.round(a*(1-erase));
 trc.putImageData(idata,0,0);
 trimTones=makeTones(trim);
 }
-return {tones,trimTones,left,top,grid,triangles,out:new Float64Array(2*grid.length),digit:i};
+return {tones,trimTones,left,top,grid,quads,cellW,cellH,out:new Float64Array(2*grid.length),digit:i};
 });
 return {palm,parts};
 }
@@ -1676,7 +1665,7 @@ const small=canvas(320,480),ctx=small.getContext('2d',{willReadFrequently:true})
 ctx.drawImage(img,0,0,small.width,small.height);
 const data=ctx.getImageData(0,0,small.width,small.height).data;
 const scale=small.width/artWidth;
-this.cells=[];
+this.cells=[];this.palmSpans=[];
 for(let r=0;r<ny-1;r++){
 for(let c=0;c<nx-1;c++){
 const x0=Math.max(0,Math.floor(xs[c]*scale)-1);
@@ -1687,7 +1676,12 @@ let occupied=false;
 for(let y=y0;y<=y1 && !occupied;y++){
 for(let x=x0;x<=x1;x++)if(data[4*(y*small.width+x)+3]>2){occupied=true;break;}
 }
-if(occupied)this.cells.push([r,c]);
+if(occupied){
+this.cells.push([r,c]);
+const last=this.palmSpans.at(-1);
+if(last && last.row===r && last.end===c)last.end=c+1;
+else this.palmSpans.push({row:r,start:c,end:c+1});
+}
 }
 }
 this.points=new Float64Array(2*nx*ny);
@@ -1921,16 +1915,8 @@ ctx.closePath();ctx.clip();ctx.transform(m,n,b,d,q[i]-m*x-b*y,q[i+1]-n*x-d*y);
 ctx.drawImage(texture,...src,...src);ctx.restore();
 }
 drawDigits(ctx){
-const useTrim=!!this.nailSet;
-for(const part of this.parts){
-const {left,top,grid,triangles,tones,trimTones,out,digit}=part;
-const palette=(useTrim && trimTones)?trimTones:tones;
-const img=palette[Math.round((palette.length-1)*clamp(this.joints[digit].flex))];
-for(let i=0;i<grid.length;i++){
-this.digitPoint(grid[i][0],grid[i][1],digit,this.q);
-this.point(this.q[0],this.q[1],out,2*i);
-}
-for(const [ia,ib,ic] of triangles){
+const useTrim=!!this.nailSet,pad=.65/Math.max(1e-4,this.scale);
+const drawTri=(img,left,top,grid,out,ia,ib,ic)=>{
 const a=ia*2,b=ib*2,c=ic*2;
 const p=grid[ia],u=grid[ib][0]-p[0],v=grid[ib][1]-p[1];
 const h=grid[ic][0]-p[0],s=grid[ic][1]-p[1];
@@ -1949,6 +1935,30 @@ const lx=Math.max(left,Math.floor(x0)-2),ly=Math.max(top,Math.floor(y0)-2);
 const w=Math.min(left+img.width-lx,Math.ceil(Math.max(Math.abs(u),Math.abs(h)))+5);
 const hh=Math.min(top+img.height-ly,Math.ceil(Math.max(Math.abs(v),Math.abs(s)))+5);
 ctx.drawImage(img,lx-left,ly-top,w,hh,lx,ly,w,hh);ctx.restore();
+};
+for(const part of this.parts){
+const {left,top,grid,quads,cellW,cellH,tones,trimTones,out,digit}=part;
+const palette=(useTrim && trimTones)?trimTones:tones;
+const img=palette[Math.round((palette.length-1)*clamp(this.joints[digit].flex))];
+for(let i=0;i<grid.length;i++){
+this.digitPoint(grid[i][0],grid[i][1],digit,this.q);
+this.point(this.q[0],this.q[1],out,2*i);
+}
+for(const [ia,ib,ic,id,sx,sy] of quads){
+const a=ia*2,b=ib*2,c=ic*2,d=id*2;
+if(Math.abs((out[a]+out[d])-(out[b]+out[c]))<1.1 && Math.abs((out[a+1]+out[d+1])-(out[b+1]+out[c+1]))<1.1){
+const m=(out[b]-out[a]+out[d]-out[c])/(2*cellW),n=(out[b+1]-out[a+1]+out[d+1]-out[c+1])/(2*cellW);
+const k=(out[c]-out[a]+out[d]-out[b])/(2*cellH),l=(out[c+1]-out[a+1]+out[d+1]-out[b+1])/(2*cellH);
+const ax=(out[a]+out[b]+out[c]+out[d])*.25-(m*cellW+k*cellH)*.5;
+const ay=(out[a+1]+out[b+1]+out[c+1]+out[d+1])*.25-(n*cellW+l*cellH)*.5;
+const lx=Math.max(0,sx-pad),ly=Math.max(0,sy-pad);
+const rw=Math.min(img.width,sx+cellW+pad)-lx,rh=Math.min(img.height,sy+cellH+pad)-ly;
+ctx.save();ctx.transform(m,n,k,l,ax-m*sx-k*sy,ay-n*sx-l*sy);
+ctx.drawImage(img,lx,ly,rw,rh,lx,ly,rw,rh);ctx.restore();
+}else{
+drawTri(img,left,top,grid,out,ia,ib,ic);
+drawTri(img,left,top,grid,out,ic,ib,id);
+}
 }
 }
 }
@@ -1957,7 +1967,7 @@ const set=this.nailSet;
 if(!set || !set.img || !this.nailBeds.length)return;
 const {img,slots,ext=1.02,widthMul=1.01,glint=.14}=set;
 const q=this.q,nb=this.nailBuf,ng=this.nailInk,pts=this.nailPts;
-const cols=4,rows=6,stride=cols+1;
+const cols=2,rows=3,stride=cols+1;
 const shimmerX=clamp(-.30+(this.yaw||0)*.52+(this.dx||0)*.18,-.58,.32);
 ctx.save();
 ctx.globalAlpha=1;
@@ -1995,7 +2005,7 @@ ng.fillStyle=sheen;ng.fillRect(0,sh*.08,sw,sh*.78);
 }
 ng.globalCompositeOperation='source-over';
 }
-// 使用与手指皮肤完全一致的 digitPoint + point 变形映射每个 4x6 网格顶点
+// 使用与手指皮肤完全一致的 digitPoint + point 变形映射每个网格顶点
 for(let r=0;r<=rows;r++){
 const fracV=1-r/rows;
 for(let c=0;c<=cols;c++){
@@ -2032,9 +2042,19 @@ for(let r=0;r<rows;r++){
 const v0=r*dv,v1=(r+1)*dv;
 for(let c=0;c<cols;c++){
 const u0=c*du,u1=(c+1)*du;
-const j=r*stride+c;
+const j=r*stride+c,a=j*2,b2=(j+1)*2,c2=(j+stride)*2,d2=(j+stride+1)*2;
+if(Math.abs((pts[a]+pts[d2])-(pts[b2]+pts[c2]))<1.1 && Math.abs((pts[a+1]+pts[d2+1])-(pts[b2+1]+pts[c2+1]))<1.1){
+const m=(pts[b2]-pts[a]+pts[d2]-pts[c2])/(2*du),n=(pts[b2+1]-pts[a+1]+pts[d2+1]-pts[c2+1])/(2*du);
+const k=(pts[c2]-pts[a]+pts[d2]-pts[b2])/(2*dv),l=(pts[c2+1]-pts[a+1]+pts[d2+1]-pts[b2+1])/(2*dv);
+const ax=(pts[a]+pts[b2]+pts[c2]+pts[d2])*.25-(m*du+k*dv)*.5;
+const ay=(pts[a+1]+pts[b2+1]+pts[c2+1]+pts[d2+1])*.25-(n*du+l*dv)*.5;
+const lx=Math.max(0,u0-1),ly=Math.max(0,v0-1),rw=Math.min(sw,u1+1)-lx,rh=Math.min(sh,v1+1)-ly;
+ctx.save();ctx.transform(m,n,k,l,ax-m*u0-k*v0,ay-n*u0-l*v0);
+ctx.drawImage(nb,lx,ly,rw,rh,lx,ly,rw,rh);ctx.restore();
+}else{
 drawTri(j,j+1,j+stride,u0,v0,u1,v0,u0,v1);
 drawTri(j+stride,j+1,j+stride+1,u0,v1,u1,v0,u1,v1);
+}
 }
 }
 }
@@ -2048,14 +2068,41 @@ this.drawPalm(ctx,this.articulated?this.palm:this.photo);
 this.drawNails(ctx);
 ctx.restore();
 }
+drawPalmSpan(ctx,row,start,end,texture){
+const q=this.points,stride=nx*2,A=row*stride+2*start,B=row*stride+2*end;
+const C=A+stride,D=B+stride,x=xs[start],y=ys[row],w=xs[end]-x,h=ys[row+1]-y;
+const m=(q[B]-q[A]+q[D]-q[C])/(2*w),n=(q[B+1]-q[A+1]+q[D+1]-q[C+1])/(2*w);
+const b=(q[C]-q[A]+q[D]-q[B])/(2*h),d=(q[C+1]-q[A+1]+q[D+1]-q[B+1])/(2*h);
+const ax=(q[A]+q[B]+q[C]+q[D])*.25-(m*w+b*h)*.5;
+const ay=(q[A+1]+q[B+1]+q[C+1]+q[D+1])*.25-(n*w+d*h)*.5;
+const tolerance=.45;
+for(let col=start;col<=end;col++){
+const i=A+(col-start)*2,dx=xs[col]-x,px=ax+dx*m,py=ay+dx*n;
+if(Math.abs(px-q[i])>tolerance || Math.abs(py-q[i+1])>tolerance ||
+Math.abs(px+b*h-q[i+stride])>tolerance || Math.abs(py+d*h-q[i+stride+1])>tolerance){
+if(end>start+1){
+const mid=(start+end)>>1;
+this.drawPalmSpan(ctx,row,start,mid,texture);this.drawPalmSpan(ctx,row,mid,end,texture);
+}else{
+const left=Math.max(0,x-4),top=Math.max(0,y-4);
+const right=Math.min(artWidth,x+w+4),bottom=Math.min(artHeight,y+h+4);
+const box=[left,top,right-left,bottom-top],v=row*nx+start;
+this.triangle(ctx,v,v+1,v+nx,box,texture);this.triangle(ctx,v+nx,v+1,v+nx+1,box,texture);
+}
+return;
+}
+}
+const pad=.65/Math.max(1e-4,this.scale);
+const left=Math.max(0,x-pad),top=Math.max(0,y-pad);
+const width=Math.min(artWidth,x+w+pad)-left,height=Math.min(artHeight,y+h+pad)-top;
+ctx.save();ctx.transform(m,n,b,d,ax-m*x-b*y,ay-n*x-d*y);
+ctx.drawImage(texture,left,top,width,height,left,top,width,height);ctx.restore();
+}
 drawPalm(ctx,texture) {
 const skipY=this.profile.palmSkipY??318;
-for(const [r,c] of this.cells){
-if(this.articulated && ys[r+1]<skipY)continue;
-const left=Math.max(0,xs[c]-4),top=Math.max(0,ys[r]-4);
-const right=Math.min(artWidth,xs[c+1]+4),bottom=Math.min(artHeight,ys[r+1]+4);
-const box=[left,top,right-left,bottom-top],i=r*nx+c;
-this.triangle(ctx,i,i+1,i+nx,box,texture);this.triangle(ctx,i+nx,i+1,i+nx+1,box,texture);
+for(const {row,start,end} of this.palmSpans){
+if(this.articulated && ys[row+1]<skipY)continue;
+this.drawPalmSpan(ctx,row,start,end,texture);
 }
 }
 draw(ctx){
@@ -2802,7 +2849,7 @@ function layout(){
 const rect=stage.getBoundingClientRect();
 const r=turned()?{width:rect.height,height:rect.width}:rect;
 if(r.width<1 || r.height<1)return;
-const dpr=Math.min(devicePixelRatio||1,1.7,2350/Math.max(r.width,r.height));
+const dpr=Math.min(devicePixelRatio||1,1.5,1680/Math.max(r.width,r.height));
 const topCrop=Number(getComputedStyle(stage).getPropertyValue('--top-crop'));
 const framedHeight=r.height/(1-topCrop);
 const zoom=Math.max(r.width/1517,framedHeight/935);
@@ -2819,7 +2866,7 @@ upperNeckExtra,handWidth:baseW*.895,touchLift:Math.min(62,framedHeight*.215)+40}
 const sw=Math.round(r.width*dpr),sh=Math.round(r.height*dpr);
 if(scene.width!==sw||scene.height!==sh){
 scene.width=sw;scene.height=sh;
-shadow.width=Math.max(1,Math.round(r.width*.28));shadow.height=Math.max(1,Math.round(r.height*.28));
+shadow.width=Math.max(1,Math.round(r.width*.15));shadow.height=Math.max(1,Math.round(r.height*.15));
 }
 if(ready){
 reprojectPointer();paint(.001);
@@ -3163,19 +3210,34 @@ if(support>0)input=tailContact(tuft,pressure*support);
 }
 }
 }else if(handChange.view)handChange.reset();
-cat.draw(view,input,dt);
+const needFur=onBody && input && input.zone!=='tail' && blend===0 && cat.longCoat && !hand.nailSet;
+cat.draw(view,input,dt,needFur);
 if(visible && tail.stroke)blend=poseHands(dt);
 if(tail.amount<.002&&!tail.stroke){tailAnchor=false;returningToBody=false;}
 ctx.setTransform(dpr,0,0,dpr,0,0);
 ctx.drawImage(room,view.roomX,view.roomY,view.roomW,view.roomH);
 const sw=shadow.width,sh=shadow.height;
+shadowCtx.setTransform(1,0,0,1,0,0);
+shadowCtx.globalCompositeOperation='source-over';
 shadowCtx.clearRect(0,0,sw,sh);
-shadowCtx.filter='blur('+Math.max(.8,view.w*.00135)+'px)';
-shadowCtx.drawImage(layer,0,0,sw,sh);shadowCtx.filter='none';
+shadowCtx.imageSmoothingEnabled=true;
+if(needFur){
+shadowCtx.drawImage(layer,0,0,sw,sh);
+}else{
+shadowCtx.setTransform(sw/w,0,0,sh/h,0,0);
+cat.tailPhoto.draw(shadowCtx,view,cat.tail,cat.socket);
+shadowCtx.setTransform(1,0,0,1,0,0);
+shadowCtx.drawImage(cat.body,0,0,sw,sh);
+}
 shadowCtx.globalCompositeOperation='source-in';shadowCtx.fillStyle='#382316';shadowCtx.fillRect(0,0,sw,sh);
 shadowCtx.globalCompositeOperation='source-over';
 ctx.globalAlpha=.29;ctx.drawImage(shadow,view.w*.0018,view.h*.007,w,h);ctx.globalAlpha=1;
+if(needFur){
 ctx.drawImage(layer,0,0,w,h);
+}else{
+cat.tailPhoto.draw(ctx,view,cat.tail,cat.socket);
+ctx.drawImage(cat.body,0,0,w,h);
+}
 if(visible){
 const drawGrip=context=>{
 posedHand.draw(context,view,g=>tailHand.drawSkin(g),0,Math.max(.45,cat.state.load));
@@ -3196,7 +3258,7 @@ ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=blend;
 ctx.drawImage(blendLayer,0,0);ctx.restore();
 }
 }
-if(onBody && input && input.zone!=='tail' && blend===0 && cat.longCoat && !hand.nailSet){
+if(needFur){
 furContact.draw(ctx,view,layer,cat,hand,input,altitude);
 }
 if(moonlit)drawMoonlight(ctx,view);
