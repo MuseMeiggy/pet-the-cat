@@ -2791,8 +2791,10 @@ const ctx = this.context;
 const clip=makePurr(ctx);
 const source=ctx.createBufferSource();source.buffer=clip;source.loop=true;
 this.gain=ctx.createGain();this.gain.gain.value=0;
-const low=ctx.createBiquadFilter();low.type='lowpass';low.frequency.value=590;
-source.connect(low).connect(this.gain).connect(ctx.destination);source.start();
+const low=ctx.createBiquadFilter();low.type='lowpass';low.frequency.value=720;
+const comp=ctx.createDynamicsCompressor();
+comp.threshold.value=-10;comp.knee.value=12;comp.ratio.value=4;comp.attack.value=.005;comp.release.value=.15;
+source.connect(low).connect(this.gain).connect(comp).connect(ctx.destination);source.start();
 }
 }
 async unlock() {
@@ -2811,7 +2813,7 @@ return this.enabled;
 update(value, immediate=false) {
 this.lastValue=value;
 if (!this.context) return;
-const target=this.enabled && !document.hidden ? .05+.58*value : 0;
+const target=this.enabled && !document.hidden ? .14+1.15*value : 0;
 if (immediate || Math.abs(target-(this.target??-1))>.008) {
 this.target=target;
 this.gain.gain.setTargetAtTime(target,this.context.currentTime,immediate?.10:.24);
