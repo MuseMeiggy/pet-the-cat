@@ -3011,10 +3011,18 @@ const cat=new OverheadCat(layer),purr=new Purr();
 const furContact=new FurContact();
 let hand,tailHand;
 const nailSetCache={},handComboCache={};
-// 独立懒加载「手+美甲」套图映射表（放入 assets/hands/hand-<style>.webp 后登记即可自动替代甲片叠加）
+// 独立懒加载「手+美甲」套图映射表（全量 10 款已切换为 2.6 超采样整手 WebP）
 const handComboFiles={
-cherry:'assets/hands/hand-cherry.webp?v=20261128k',
-forest:'assets/hands/hand-forest.webp?v=20261128k'
+cherry:'assets/hands/hand-cherry.webp?v=20261128m',
+matcha:'assets/hands/hand-matcha.webp?v=20261128m',
+forest:'assets/hands/hand-forest.webp?v=20261128m',
+bow:'assets/hands/hand-bow.webp?v=20261128m',
+cateye:'assets/hands/hand-cateye.webp?v=20261128m',
+blush:'assets/hands/hand-blush.webp?v=20261128m',
+mistblue:'assets/hands/hand-mistblue.webp?v=20261128m',
+berryeye:'assets/hands/hand-berryeye.webp?v=20261128m',
+autumnleaf:'assets/hands/hand-autumnleaf.webp?v=20261128m',
+nightcat:'assets/hands/hand-nightcat.webp?v=20261128m'
 };
 const nailSetSpecs={
 cherry:{ext:1.05,widthMul:1.03,glint:.14,slots:[[10,61,140,251],[10,48,140,264],[10,16,140,296],[10,46,140,266],[10,41,140,271]]},
