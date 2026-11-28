@@ -2781,8 +2781,8 @@ data[i]=.5*(aVoice+bVoice)*edge;
 return clip;
 }
 class Purr {
-enabled=false;
-async toggle() {
+enabled=true;
+ensureContext() {
 if (!this.context) {
 const Audio = window.AudioContext || window.webkitAudioContext;
 if (!Audio) throw Error('音频不可用');
@@ -2794,11 +2794,22 @@ this.gain=ctx.createGain();this.gain.gain.value=0;
 const low=ctx.createBiquadFilter();low.type='lowpass';low.frequency.value=590;
 source.connect(low).connect(this.gain).connect(ctx.destination);source.start();
 }
+}
+async unlock() {
+if (!this.enabled) return false;
+this.ensureContext();
+if (this.context.state==='suspended') await this.context.resume();
+this.update(this.lastValue??0,true);
+return this.context.state==='running';
+}
+async toggle() {
+this.ensureContext();
 await this.context.resume();this.enabled=!this.enabled;
-this.update(0,true);
+this.update(this.enabled?(this.lastValue??0):0,true);
 return this.enabled;
 }
 update(value, immediate=false) {
+this.lastValue=value;
 if (!this.context) return;
 const target=this.enabled && !document.hidden ? .05+.58*value : 0;
 if (immediate || Math.abs(target-(this.target??-1))>.008) {
@@ -3545,11 +3556,24 @@ if(last && elapsed<32 && (mode==='rest'||mode==='away') && !cat.tailMoving(elaps
 const dt=last?clamp(elapsed/1000,.001,.075):1/60;
 last=ms;move(dt);paint(dt);
 }
+// 默认开启呼噜声：在用户首次任意交互（点击/触摸/按键）时自动解锁浏览器 AudioContext
+let soundUnlocked=false;
+const unlockPurr=()=>{
+if(soundUnlocked || !purr.enabled)return;
+purr.unlock().then(running=>{
+if(running){
+soundUnlocked=true;
+for(const ev of ['pointerdown','touchstart','keydown'])document.removeEventListener(ev,unlockPurr,true);
+}
+}).catch(()=>{});
+};
+for(const ev of ['pointerdown','touchstart','keydown'])document.addEventListener(ev,unlockPurr,{capture:true,passive:true});
 soundButton.onclick=async()=>{
 if(soundButton.disabled)return;
 soundButton.disabled=true;
 try{
 const on=await purr.toggle();
+soundUnlocked=true;
 soundButton.setAttribute('aria-checked',String(on));
 }catch{notice.textContent='无法播放声音。';}finally{soundButton.disabled=false;}
 };
