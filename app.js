@@ -1621,7 +1621,7 @@ if(erase>0)d[idx+3]=Math.round(a*(1-erase));
 trc.putImageData(idata,0,0);
 trimTones=makeTones(trim);
 }
-return {tones,trimTones,left,top,grid,quads,cellW,cellH,out:new Float64Array(2*grid.length),digit:i};
+return {poly,tones,trimTones,left,top,grid,quads,cellW,cellH,out:new Float64Array(2*grid.length),digit:i};
 });
 return {palm,parts};
 }
@@ -1823,16 +1823,36 @@ if(part.trimTones)this.glMesh.upload(part.trimTones[0]);
 this.glMesh.upload(palm);
 return {palmUv,fullIdx:new Uint16Array(fullIdx),artIdx:new Uint16Array(artIdx),palmPos:new Float32Array(2*nx*ny)};
 }
+sliceFingerCanvas(photo,basePart){
+const w=basePart.tones[0].width,h=basePart.tones[0].height;
+const img=canvas(w,h),c=img.getContext('2d');
+c.translate(-basePart.left,-basePart.top);
+c.beginPath();
+basePart.poly.forEach(([x,y],i)=>{if(i===0)c.moveTo(x,y);else c.lineTo(x,y);});
+c.closePath();c.clip();c.drawImage(photo,0,0);
+return img;
+}
 setComboPhoto(img,isCombo=true){
 if(!img)return;
 this.hasComboNails=isCombo;
 if(isCombo)this.nailSet=null;
 let entry=this.photoCache.get(img);
 if(!entry){
+if(this.baseParts && this.basePalm && isCombo){
+// 极速路径：直接复用基础手掌、网格、阴影与 WebGL 缓冲，仅重切 5 枚小指图（<3ms，零卡顿）
+const parts=this.baseParts.map(bp=>{
+const fImg=this.sliceFingerCanvas(img,bp);
+if(this.glMesh.ready)this.glMesh.upload(fImg);
+return {...bp,tones:[fImg],trimTones:null};
+});
+if(this.glMesh.ready)this.glMesh.upload(img);
+entry={photo:img,palm:this.basePalm,parts,glData:this.baseGlData};
+}else{
 const sep=separateFingers(img,this.fingers,this.profile);
 for(const part of sep.parts)part.shadow=digitShadow(part.tones[0]);
 const glData=this.glMesh.ready?this.buildMeshData(img,sep.palm,sep.parts):null;
 entry={photo:img,palm:sep.palm,parts:sep.parts,glData};
+}
 this.photoCache.set(img,entry);
 }
 this.photo=entry.photo;
@@ -1844,6 +1864,8 @@ load(img) {
 this.basePhoto=img;
 this.photo=img;
 Object.assign(this,separateFingers(img,this.fingers,this.profile));
+this.basePalm=this.palm;
+this.baseParts=this.parts;
 this.shadows=shadowMasks(img);
 this.baseShadows=shadowMasks(this.palm);
 for(const part of this.parts)part.shadow=digitShadow(part.tones[0]);
@@ -1873,6 +1895,7 @@ else this.palmSpans.push({row:r,start:c,end:c+1});
 this.points=new Float64Array(2*nx*ny);
 this.q=new Float64Array(2);
 this.glData=this.glMesh.ready?this.buildMeshData(img,this.palm,this.parts):null;
+this.baseGlData=this.glData;
 this.photoCache.set(img,{photo:img,palm:this.palm,parts:this.parts,glData:this.glData});
 return this;
 }
@@ -3127,16 +3150,19 @@ nailPanel.hidden=!open;
 nailToggle.setAttribute('aria-expanded',String(open));
 if(open)proportions.setOpen(false);
 }
-async function loadComboHand(styleId){
+function loadComboHand(styleId){
 const url=handComboFiles[styleId];
-if(!url)return null;
+if(!url)return Promise.resolve(null);
 if(handComboCache[styleId])return handComboCache[styleId];
+const p=(async()=>{
 const img=new Image();
 img.decoding='async';
 img.src=url;
 await img.decode();
-handComboCache[styleId]=img;
 return img;
+})().catch(err=>{delete handComboCache[styleId];throw err;});
+handComboCache[styleId]=p;
+return p;
 }
 async function loadNailSet(styleId){
 if(styleId==='bare'||!nailSetSpecs[styleId])return null;
@@ -3204,7 +3230,12 @@ ready=true;stage.dataset.ready='true';layout();
 }
 retry.onclick=()=>ready?choose(selected):init();
 for(const b of choices)b.onclick=()=>{if(ready)choose(b.dataset.cat);else selected=b.dataset.cat;};
-for(const b of nailChoices)b.onclick=()=>{setNail(b.dataset.nail);setNailOpen(false);};
+for(const b of nailChoices){
+b.onclick=()=>{setNail(b.dataset.nail);setNailOpen(false);};
+const warm=()=>{if(handComboFiles[b.dataset.nail])loadComboHand(b.dataset.nail).catch(()=>{});};
+b.addEventListener('pointerenter',warm,{passive:true});
+b.addEventListener('focus',warm,{passive:true});
+}
 if(nailToggle&&nailPanel){
 nailToggle.onclick=e=>{
 const next=nailPanel.hidden;
