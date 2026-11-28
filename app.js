@@ -1636,6 +1636,131 @@ ctx.filter='blur('+radius+'px)';ctx.drawImage(mask,0,0);return img;
 };
 return {soft:blurred(2.9),tight:blurred(.72),margin,w:w/ratio,h:h/ratio};
 }
+function nextPow2(n){let p=1;while(p<n)p<<=1;return p;}
+class HandMeshGL{
+constructor(){
+this.canvas=document.createElement('canvas');
+const opts={alpha:true,depth:false,stencil:false,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:false};
+this.isGL2=true;
+let gl=this.canvas.getContext('webgl2',opts);
+if(!gl){this.isGL2=false;gl=this.canvas.getContext('webgl',opts);}
+this.gl=gl;
+this.lost=false;
+this.ready=false;
+this.textures=new Map();
+if(!gl)return;
+this.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;});
+this.canvas.addEventListener('webglcontextrestored',()=>{this.lost=false;this.textures.clear();this.init();});
+this.init();
+}
+init(){
+const gl=this.gl;if(!gl)return;
+const vs=`attribute vec2 aPos;attribute vec2 aUv;attribute float aShade;uniform vec2 uView;varying vec2 vUv;varying float vShade;
+void main(){gl_Position=vec4(aPos.x/uView.x*2.0-1.0,1.0-aPos.y/uView.y*2.0,0.0,1.0);vUv=aUv;vShade=aShade;}`;
+const fs=`precision mediump float;uniform sampler2D uTex;uniform float uFlex;varying vec2 vUv;varying float vShade;
+void main(){vec4 c=texture2D(uTex,vUv);
+if(uFlex>0.001 && c.a>0.001){
+float t=clamp(vShade,0.0,1.0);vec3 rgb=c.rgb/c.a;
+if(t<0.42){float f=t/0.42;rgb=mix(rgb,mix(vec3(0.282,0.165,0.129),vec3(0.345,0.196,0.153),f),mix(0.135,0.072,f)*uFlex);}
+else if(t<0.68){float f=(t-0.42)/0.26;rgb=mix(rgb,mix(vec3(0.345,0.196,0.153),vec3(1.0,0.949,0.855),f),mix(0.072,0.048,f)*uFlex);}
+else{float f=(t-0.68)/0.32;rgb=mix(rgb,vec3(1.0,0.949,0.855),mix(0.048,0.0,f)*uFlex);}
+c.rgb=rgb*c.a;}
+gl_FragColor=c;}`;
+const compile=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s;};
+const p=gl.createProgram();
+gl.attachShader(p,compile(gl.VERTEX_SHADER,vs));
+gl.attachShader(p,compile(gl.FRAGMENT_SHADER,fs));
+gl.linkProgram(p);
+if(!gl.getProgramParameter(p,gl.LINK_STATUS)){this.gl=null;return;}
+this.prog=p;gl.useProgram(p);
+this.aPos=gl.getAttribLocation(p,'aPos');
+this.aUv=gl.getAttribLocation(p,'aUv');
+this.aShade=gl.getAttribLocation(p,'aShade');
+this.uView=gl.getUniformLocation(p,'uView');
+this.uTex=gl.getUniformLocation(p,'uTex');
+this.uFlex=gl.getUniformLocation(p,'uFlex');
+gl.uniform1i(this.uTex,0);
+this.posBuf=gl.createBuffer();
+this.uvBuf=gl.createBuffer();
+this.shadeBuf=gl.createBuffer();
+this.idxBuf=gl.createBuffer();
+this.anisoExt=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+this.maxAniso=this.anisoExt?Math.min(8,gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)||1):1;
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+gl.clearColor(0,0,0,0);
+this.ready=true;
+}
+upload(src){
+if(!this.ready||this.lost||!src)return null;
+let rec=this.textures.get(src);
+if(rec)return rec;
+const gl=this.gl;
+const sw=src.naturalWidth||src.width,sh=src.naturalHeight||src.height;
+let texSrc=src,tw=sw,th=sh;
+if(!this.isGL2){
+tw=nextPow2(sw);th=nextPow2(sh);
+if(tw!==sw || th!==sh){
+const pad=canvas(tw,th),pc=pad.getContext('2d');
+pc.drawImage(src,0,0);texSrc=pad;
+}
+}
+const tex=gl.createTexture();
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D,tex);
+gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,texSrc);
+gl.generateMipmap(gl.TEXTURE_2D);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+if(this.anisoExt && this.maxAniso>1){
+gl.texParameterf(gl.TEXTURE_2D,this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT,this.maxAniso);
+}
+rec={tex,uScale:sw/tw,vScale:sh/th};
+this.textures.set(src,rec);
+return rec;
+}
+begin(w,h,dpr){
+if(!this.ready||this.lost)return false;
+const tw=Math.max(1,Math.round(w*dpr)),th=Math.max(1,Math.round(h*dpr));
+if(this.canvas.width!==tw || this.canvas.height!==th){this.canvas.width=tw;this.canvas.height=th;}
+const gl=this.gl;
+gl.viewport(0,0,tw,th);
+gl.clear(gl.COLOR_BUFFER_BIT);
+gl.useProgram(this.prog);
+gl.uniform2f(this.uView,w,h);
+return true;
+}
+drawMesh(src,pos,uv,shade,idx,flex=0){
+const rec=this.upload(src);if(!rec)return;
+const gl=this.gl;
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D,rec.tex);
+gl.uniform1f(this.uFlex,flex);
+gl.bindBuffer(gl.ARRAY_BUFFER,this.posBuf);
+gl.bufferData(gl.ARRAY_BUFFER,pos,gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(this.aPos);
+gl.vertexAttribPointer(this.aPos,2,gl.FLOAT,false,0,0);
+gl.bindBuffer(gl.ARRAY_BUFFER,this.uvBuf);
+gl.bufferData(gl.ARRAY_BUFFER,uv,gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(this.aUv);
+gl.vertexAttribPointer(this.aUv,2,gl.FLOAT,false,0,0);
+if(shade){
+gl.bindBuffer(gl.ARRAY_BUFFER,this.shadeBuf);
+gl.bufferData(gl.ARRAY_BUFFER,shade,gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(this.aShade);
+gl.vertexAttribPointer(this.aShade,1,gl.FLOAT,false,0,0);
+}else{
+gl.disableVertexAttribArray(this.aShade);
+gl.vertexAttrib1f(this.aShade,1.0);
+}
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.idxBuf);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.DYNAMIC_DRAW);
+gl.drawElements(gl.TRIANGLES,idx.length,gl.UNSIGNED_SHORT,0);
+}
+}
 class OverheadHand {
 constructor(profile=womanHand){
 this.profile=profile;
@@ -1645,6 +1770,10 @@ const dx=b.tip[0]-b.root[0],dy=b.tip[1]-b.root[1],len=Math.hypot(dx,dy);
 return {...b,len,ax:dx/len,ay:dy/len,px:-dy/len,py:dx/len};
 });
 this.nailSet=null;
+this.hasComboNails=false;
+this.photoCache=new Map();
+this.glMesh=new HandMeshGL();
+this.viewW=0;this.viewH=0;this.viewDpr=1;
 this.nailBuf=canvas(160,320);
 this.nailInk=this.nailBuf.getContext('2d');
 this.nailPts=new Float64Array(2*5*7);
@@ -1655,7 +1784,64 @@ this.digitInit=false;
 setNailSet(set){
 this.nailSet=set||null;
 }
+buildMeshData(photo,palm,parts){
+const uScale=this.glMesh.upload(photo)?.uScale??1;
+const vScale=this.glMesh.upload(photo)?.vScale??1;
+const palmUv=new Float32Array(2*nx*ny);
+for(let r=0;r<ny;r++)for(let c=0;c<nx;c++){
+const i=2*(r*nx+c);
+palmUv[i]=(xs[c]/artWidth)*uScale;
+palmUv[i+1]=(ys[r]/artHeight)*vScale;
+}
+const skipY=this.profile.palmSkipY??318;
+const fullIdx=[],artIdx=[];
+for(const [r,c] of this.cells){
+const v=r*nx+c;
+fullIdx.push(v,v+1,v+nx,v+nx,v+1,v+nx+1);
+if(ys[r+1]>=skipY)artIdx.push(v,v+1,v+nx,v+nx,v+1,v+nx+1);
+}
+for(const part of parts){
+const f=this.fingers[part.digit];
+const src=part.tones[0];
+const rec=this.glMesh.upload(src);
+const us=rec?.uScale??1,vs=rec?.vScale??1;
+const uv=new Float32Array(2*part.grid.length);
+const shade=new Float32Array(part.grid.length);
+const dx=f.m[0]-f.tip[0],dy=f.m[1]-f.tip[1],len2=Math.max(1,dx*dx+dy*dy);
+for(let i=0;i<part.grid.length;i++){
+const gx=part.grid[i][0],gy=part.grid[i][1];
+uv[2*i]=((gx-part.left)/src.width)*us;
+uv[2*i+1]=((gy-part.top)/src.height)*vs;
+shade[i]=clamp(((gx-f.tip[0])*dx+(gy-f.tip[1])*dy)/len2);
+}
+const idx=[];
+for(const [ia,ib,ic,id] of part.quads)idx.push(ia,ib,ic,ic,ib,id);
+part.glUv=uv;part.glShade=shade;part.glIdx=new Uint16Array(idx);
+part.glPos=new Float32Array(2*part.grid.length);
+if(part.trimTones)this.glMesh.upload(part.trimTones[0]);
+}
+this.glMesh.upload(palm);
+return {palmUv,fullIdx:new Uint16Array(fullIdx),artIdx:new Uint16Array(artIdx),palmPos:new Float32Array(2*nx*ny)};
+}
+setComboPhoto(img,isCombo=true){
+if(!img)return;
+this.hasComboNails=isCombo;
+if(isCombo)this.nailSet=null;
+let entry=this.photoCache.get(img);
+if(!entry){
+const sep=separateFingers(img,this.fingers,this.profile);
+for(const part of sep.parts)part.shadow=digitShadow(part.tones[0]);
+const glData=this.glMesh.ready?this.buildMeshData(img,sep.palm,sep.parts):null;
+entry={photo:img,palm:sep.palm,parts:sep.parts,glData};
+this.photoCache.set(img,entry);
+}
+this.photo=entry.photo;
+this.palm=entry.palm;
+this.parts=entry.parts;
+this.glData=entry.glData;
+}
 load(img) {
+this.basePhoto=img;
 this.photo=img;
 Object.assign(this,separateFingers(img,this.fingers,this.profile));
 this.shadows=shadowMasks(img);
@@ -1686,10 +1872,13 @@ else this.palmSpans.push({row:r,start:c,end:c+1});
 }
 this.points=new Float64Array(2*nx*ny);
 this.q=new Float64Array(2);
+this.glData=this.glMesh.ready?this.buildMeshData(img,this.palm,this.parts):null;
+this.photoCache.set(img,{photo:img,palm:this.palm,parts:this.parts,glData:this.glData});
 return this;
 }
 configure(view,p) {
 this.transition=null;this.sleeveDrop=0;
+this.viewW=view.width;this.viewH=view.height;this.viewDpr=view.dpr||1;
 this.scale=view.handWidth*sizeRatio*this.profile.size/artWidth*(1+.034*clamp(p.altitude??0));
 this.px=p.x;this.py=p.y;
 this.load=clamp(p.load??p.pressure??0);
@@ -1872,9 +2061,9 @@ if(this.articulated)this.digitShadows(ctx);
 for(const {soft,tight,upper,margin} of (this.articulated?this.baseShadows:this.shadows)){
 const co=upper?this.cs:this.ac,si=upper?this.sn:this.as;
 const ax=upper?padX:wristX,ay=upper?padY:wristY;
-const tx=upper?this.px:this.px+k*this.wx,ty=upper?this.py:this.py+k*this.wy;
+const tx=upper?this.px:this.px+k*this.wx,ty=upper?this.py:this.py+k*this.wy+(this.sleeveDrop?this.sleeveDrop*.35:0);
 ctx.save();ctx.translate(tx,ty);ctx.transform(k*co,k*si,-k*si,k*co,0,0);
-const w=artWidth+2*margin,h=artHeight+2*margin;
+const w=artWidth+2*margin,h=artHeight+2*margin+(upper?0:(this.sleeveDrop?this.sleeveDrop/Math.max(1e-4,k)*.55:0));
 const left=-ax-margin,top=-ay-margin;
 const far=upper?1:1.42;
 ctx.globalAlpha*=visibility*(upper?.28:.19)*(1-.30*a);
@@ -1995,11 +2184,12 @@ wash.addColorStop(1,'rgba(72,40,30,0)');
 ng.fillStyle=wash;ng.fillRect(0,0,sw,sh);
 }
 if(glint>0){
+const gSoft=glint*.28;
 const gx=sw*(.5+shimmerX*.45);
 const sheen=ng.createLinearGradient(gx-sw*.26,0,gx+sw*.26,sh*.18);
 sheen.addColorStop(0,'rgba(255,250,244,0)');
-sheen.addColorStop(.48,'rgba(255,250,244,'+glint+')');
-sheen.addColorStop(.55,'rgba(255,252,248,'+(glint*1.15)+')');
+sheen.addColorStop(.48,'rgba(255,250,244,'+gSoft+')');
+sheen.addColorStop(.55,'rgba(255,252,248,'+(gSoft*1.1)+')');
 sheen.addColorStop(1,'rgba(255,250,244,0)');
 ng.fillStyle=sheen;ng.fillRect(0,sh*.08,sw,sh*.78);
 }
@@ -2051,10 +2241,35 @@ ctx.restore();
 }
 drawSkin(ctx) {
 for(let r=0;r<ny;r++)for(let c=0;c<nx;c++)this.point(xs[c],ys[r],this.points,2*(r*nx+c));
+if(this.glMesh.ready && !this.glMesh.lost && this.glData && this.viewW>0 && this.viewH>0 && this.glMesh.begin(this.viewW,this.viewH,this.viewDpr)){
+const gd=this.glData,useTrim=!!this.nailSet;
+if(this.articulated){
+for(const part of this.parts){
+const {grid,digit,glPos,glUv,glShade,glIdx,tones,trimTones}=part;
+for(let i=0;i<grid.length;i++){
+this.digitPoint(grid[i][0],grid[i][1],digit,this.q);
+this.point(this.q[0],this.q[1],glPos,2*i);
+}
+const src=(useTrim && trimTones)?trimTones[0]:tones[0];
+this.glMesh.drawMesh(src,glPos,glUv,glShade,glIdx,clamp(this.joints[digit].flex));
+}
+}
+for(let i=0;i<this.points.length;i++)gd.palmPos[i]=this.points[i];
+this.glMesh.drawMesh(this.articulated?this.palm:this.photo,gd.palmPos,gd.palmUv,null,this.articulated?gd.artIdx:gd.fullIdx,0);
 ctx.save();
+ctx.imageSmoothingEnabled=true;
+ctx.imageSmoothingQuality='high';
+ctx.drawImage(this.glMesh.canvas,0,0,this.viewW,this.viewH);
+if(this.nailSet)this.drawNails(ctx);
+ctx.restore();
+return;
+}
+ctx.save();
+ctx.imageSmoothingEnabled=true;
+ctx.imageSmoothingQuality='high';
 if(this.articulated)this.drawDigits(ctx);
 this.drawPalm(ctx,this.articulated?this.palm:this.photo);
-this.drawNails(ctx);
+if(this.nailSet)this.drawNails(ctx);
 ctx.restore();
 }
 drawPalmSpan(ctx,row,start,end,texture){
@@ -2218,8 +2433,10 @@ ctx.save();ctx.transform(m,n,b,d,ax-m*x-b*y,ay-n*x-d*y);
 ctx.drawImage(this.photo,left,top,width,height,left,top,width,height);ctx.restore();
 }
 drawSkin(ctx){
+ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
 for(let i=0;i<this.grid.length;i++)this.point(this.grid[i][0],this.grid[i][1],this.xy,2*i);
 for(const {row,start,end} of this.spans)this.drawSpan(ctx,row,start,end);
+ctx.restore();
 }
 }
 return {TailHand};})();
@@ -2793,7 +3010,12 @@ const blendCtx=blendLayer.getContext('2d',{alpha:false});
 const cat=new OverheadCat(layer),purr=new Purr();
 const furContact=new FurContact();
 let hand,tailHand;
-const nailSetCache={};
+const nailSetCache={},handComboCache={};
+// 独立懒加载「手+美甲」套图映射表（放入 assets/hands/hand-<style>.webp 后登记即可自动替代甲片叠加）
+const handComboFiles={
+cherry:'assets/hands/hand-cherry.webp?v=20261128k',
+forest:'assets/hands/hand-forest.webp?v=20261128k'
+};
 const nailSetSpecs={
 cherry:{ext:1.05,widthMul:1.03,glint:.14,slots:[[10,61,140,251],[10,48,140,264],[10,16,140,296],[10,46,140,266],[10,41,140,271]]},
 matcha:{ext:1.03,widthMul:1.01,glint:.10,slots:[[10,92,140,220],[10,66,140,246],[10,66,140,246],[10,71,140,241],[10,58,140,254]]},
@@ -2897,6 +3119,17 @@ nailPanel.hidden=!open;
 nailToggle.setAttribute('aria-expanded',String(open));
 if(open)proportions.setOpen(false);
 }
+async function loadComboHand(styleId){
+const url=handComboFiles[styleId];
+if(!url)return null;
+if(handComboCache[styleId])return handComboCache[styleId];
+const img=new Image();
+img.decoding='async';
+img.src=url;
+await img.decode();
+handComboCache[styleId]=img;
+return img;
+}
 async function loadNailSet(styleId){
 if(styleId==='bare'||!nailSetSpecs[styleId])return null;
 if(nailSetCache[styleId])return nailSetCache[styleId];
@@ -2905,6 +3138,25 @@ const built={img,...nailSetSpecs[styleId]};
 nailSetCache[styleId]=built;
 return built;
 }
+async function loadNailStyle(styleId){
+if(styleId==='bare')return {comboImg:null,nailSet:null};
+if(handComboFiles[styleId]){
+const comboImg=await loadComboHand(styleId);
+return {comboImg,nailSet:null};
+}
+const nailSet=await loadNailSet(styleId);
+return {comboImg:null,nailSet};
+}
+function applyNailStyle(result){
+if(!hand)return;
+if(result.comboImg){
+hand.setComboPhoto(result.comboImg,true);
+}else{
+if(hand.basePhoto && hand.photo!==hand.basePhoto)hand.setComboPhoto(hand.basePhoto,false);
+hand.hasComboNails=false;
+hand.setNailSet(result.nailSet);
+}
+}
 async function setNail(styleId){
 if(!Object.hasOwn(nailNames,styleId))styleId='bare';
 currentNail=styleId;
@@ -2912,9 +3164,9 @@ syncNailUI();
 try{localStorage.setItem(nailStorageKey,styleId);}catch{}
 const ticket=++nailTicket;
 try{
-const nextSet=await loadNailSet(styleId);
+const result=await loadNailStyle(styleId);
 if(ticket!==nailTicket)return;
-if(hand)hand.setNailSet(nextSet);
+applyNailStyle(result);
 if(ready){
 paint(.001);
 notice.textContent='已更换美甲：'+nailNames[styleId];
@@ -2923,13 +3175,19 @@ notice.textContent='已更换美甲：'+nailNames[styleId];
 if(ticket===nailTicket)notice.textContent='美甲加载失败，请重试。';
 }
 }
+async function loadUnifiedGrip(){
+try{
+const img=new Image();img.decoding='async';img.src='assets/hands/grip-woman.webp?v=20261128l';
+await img.decode();return img;
+}catch{return readPhoto('grip-woman');}
+}
 async function init(){
 retry.hidden=true;
 syncNailUI();
 try{
-const [background,grip,openImg,initialNails]=await Promise.all([readPhoto('room'),readPhoto('grip-woman'),readPhoto('hand-woman'),loadNailSet(currentNail)]);
+const [background,grip,openImg,initialStyle]=await Promise.all([readPhoto('room'),loadUnifiedGrip(),readPhoto('hand-woman'),loadNailStyle(currentNail)]);
 room=background;tailHand=new TailHand().load(grip);
-hand=new OverheadHand().load(openImg);hand.setNailSet(initialNails);
+hand=new OverheadHand().load(openImg);applyNailStyle(initialStyle);
 let wanted;
 do{wanted=selected;await choose(wanted);}while(wanted!==selected);
 if(key!==selected)throw Error();
@@ -3113,7 +3371,7 @@ const inputPoint=constrained??(keyboard==='back'?target:operator);
 let desired=0,height=0;
 if(mode==='rest'){desired=heldPressure;}
 else if(mode==='stroke'){
-pad=constrained??{...target};
+pad=constrained??{u:follow(pad.u,target.u,dt,.009),v:follow(pad.v,target.v,dt,.009)};
 const backPull=area!=='tail'&&!constrained?smooth(clamp((-vx-.16)/.52)):0;
 const forwardGlide=area!=='tail'&&!constrained?smooth(clamp((vx-.06)/.38)):0;
 height=backPull*.085;
@@ -3166,7 +3424,7 @@ const x=view.x+view.w*pad.u,y=view.y+view.h*pad.v+breathOffsetY;
 const edgeYaw=.42*smooth(clamp((x/w-.75)/.19));
 const motionX=Math.tanh(4.6*vx),motionY=Math.tanh(3.9*vy);
 const targetYaw=edgeYaw+.15*motionX-.050*motionY;
-handYaw=targetYaw;
+handYaw=dt<=.002?targetYaw:follow(handYaw,targetYaw,dt,.020);
 const pose={x,y,pad,coat:onBody?cat:null,dt,pressure,load:cat.state.load,lift:cat.state.lift,depth:onBody?cat.tip.depth:0,altitude,rest,tuck,
 angle:handYaw,motionX,motionY,breath:breathVal,head:headZone,gripCurl};
 let input=null,blend=0;
@@ -3225,7 +3483,7 @@ blendCtx.setTransform(1,0,0,1,0,0);blendCtx.drawImage(scene,0,0);
 blendCtx.setTransform(dpr,0,0,dpr,0,0);drawGrip(blendCtx);
 }
 if(blend<1){
-if(hand.transition || hand.sleeveDrop>1)posedHand.draw(ctx,view,g=>hand.drawSkin(g),altitude,hand.load);
+if(hand.transition)posedHand.draw(ctx,view,g=>hand.drawSkin(g),altitude,hand.load);
 else hand.draw(ctx);
 }
 if(blend===1)drawGrip(ctx);
