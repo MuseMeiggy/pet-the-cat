@@ -1515,19 +1515,20 @@ palmSlope:0.19,palmSlopeX:340,
 palmCut:270,palmMelt:[270,325],digitFade:[270,325],thumbFade:[450,505],palmSkipY:250,
 anchor:[318,350],tips:[[39,105],[91,18],[193,19],[333,86],[76,320]],
 nailBeds:[
-{root:[84.0,151.0],tip:[36.0,101.0],hw:18.8,slot:1},
-{root:[138.0,67.0],tip:[89.0,15.0],hw:19.6,slot:2},
-{root:[235.0,68.0],tip:[191.0,16.0],hw:18.8,slot:3},
-{root:[372.0,128.0],tip:[332.0,84.0],hw:15.8,slot:4},
-{root:[122.0,405.0],tip:[73.0,318.0],hw:19.2,slot:0}
+{root:[86.0,153.5],tip:[33.5,97.5],hw:16.8,slot:1},
+{root:[139.5,70.0],tip:[87.5,12.0],hw:17.6,slot:2},
+{root:[236.5,71.0],tip:[190.0,14.0],hw:16.8,slot:3},
+{root:[374.5,131.5],tip:[332.5,81.5],hw:14.2,slot:4},
+{root:[125.0,405.0],tip:[76.5,314.0],hw:15.2,slot:0}
 ],
 digits:womanDigits,
 arm:[[318,350],[505,720],[585,840],[710,1150],[735,1490],[228,495],[470,920],[740,800]],
-thumb:[[0,295],[118,295],[148,332],[175,368],[204,415],[230,468],[245,515],[0,515]],
+thumb:[[0,305],[138,305],[158,340],[177,360],[192,380],[214,425],[235,475],[248,515],[0,515]],
 gaps:[
-[0,62,155,290],[40,74,174,304],[80,94,200,324],[120,118,228,352],
-[160,148,258,384],[200,179,290,405],[240,212,322,428],[280,246,352,452],
-[300,264,368,464,122],[320,280,384,476,140],[340,296,400,488,156],[360,312,416,500,172]
+[0,54,142,282],[20,60,151,288],[40,66,167,294],[60,75,179,301],[80,84,194,308],
+[100,96,211,318],[120,109,230,328],[140,128,250,342],[160,145,268,358],[180,161,282,372],
+[200,178,295,386],[220,198,307,397],[240,213,320,408],[260,229,333,416],[280,244,345,425],
+[300,260,357,434,142],[320,274,370,444,152],[340,288,382,454,160],[360,302,394,464,177]
 ]
 };
 function separateFingers(photo,fingers,profile){
@@ -1606,13 +1607,13 @@ if(!a)continue;
 const x=left+ix,along=(x-rx)*ax+(y-ry)*ay,v=along/L;
 if(v<.56)continue;
 const across=(x-rx)*px+(y-ry)*py,u=across/hw,au=Math.abs(u);
-if(au>1.38)continue;
-const inW=clamp((1.35-au)/.25);
-const padLim=.77-.15*u*u;
+if(au>1.14)continue;
+const inW=clamp((1.12-au)/.20);
+const padLim=.82-.12*u*u;
 const pastPad=clamp((v-padLim)/.08);
 const r=d[idx],g=d[idx+1],b=d[idx+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
 const sat=(mx-mn)/Math.max(mx,1),luma=.299*r+.587*g+.114*b;
-const crescent=clamp((v-.58)/.10)*clamp((.24-sat)/.08)*clamp((luma-165)/30)*inW;
+const crescent=clamp((v-.64)/.10)*clamp((.22-sat)/.08)*clamp((luma-175)/28)*inW;
 const erase=Math.max(pastPad*inW,crescent*.95);
 if(erase>0)d[idx+3]=Math.round(a*(1-erase));
 }
@@ -1956,7 +1957,7 @@ const set=this.nailSet;
 if(!set || !set.img || !this.nailBeds.length)return;
 const {img,slots,ext=1.02,widthMul=1.01,glint=.14}=set;
 const q=this.q,nb=this.nailBuf,ng=this.nailInk,pts=this.nailPts;
-const cols=2,rows=3,stride=cols+1;
+const cols=3,rows=4,stride=cols+1;
 const shimmerX=clamp(-.30+(this.yaw||0)*.52+(this.dx||0)*.18,-.58,.32);
 ctx.save();
 ctx.globalAlpha=1;
@@ -1967,15 +1968,25 @@ const b=this.nailBeds[i],box=slots[b.slot];
 if(!box)continue;
 const [sx,sy,sw,sh]=box;
 const L=b.len*ext,W=b.hw*widthMul;
-const r0x=b.root[0]-1.8*b.ax,r0y=b.root[1]-1.8*b.ay;
-// 在 160x320 临时画布中绘制单枚指甲，并在指甲透明通道内叠加弯曲阴影与动态高光
+const r0x=b.root[0]-1.4*b.ax,r0y=b.root[1]-1.4*b.ay;
+// 在 160x320 临时画布中绘制单枚指甲，并在指甲透明通道内叠加甲沟柔影、弯曲阴影与动态高光
 ng.globalCompositeOperation='source-over';
 ng.globalAlpha=1;
 ng.clearRect(0,0,sw+4,sh+4);
 ng.drawImage(img,b.slot*160+sx,sy,sw,sh,0,0,sw,sh);
 const flex=this.articulated?(this.joints[i]?.flex??0):0;
-if(flex>.05 || glint>0){
 ng.globalCompositeOperation='source-atop';
+// 细腻甲根与两侧微暗包裹感，消除贴片生硬感
+const rim=ng.createLinearGradient(0,0,sw,0);
+rim.addColorStop(0,'rgba(48,26,18,.22)');
+rim.addColorStop(.14,'rgba(48,26,18,0)');
+rim.addColorStop(.86,'rgba(48,26,18,0)');
+rim.addColorStop(1,'rgba(48,26,18,.24)');
+ng.fillStyle=rim;ng.fillRect(0,0,sw,sh);
+const baseFade=ng.createLinearGradient(0,sh*.78,0,sh);
+baseFade.addColorStop(0,'rgba(56,30,22,0)');
+baseFade.addColorStop(1,'rgba(56,30,22,.18)');
+ng.fillStyle=baseFade;ng.fillRect(0,sh*.78,sw,sh*.22);
 if(flex>.05){
 const wash=ng.createLinearGradient(0,0,0,sh);
 wash.addColorStop(0,'rgba(58,32,24,'+(.10*flex)+')');
@@ -1993,7 +2004,6 @@ sheen.addColorStop(1,'rgba(255,250,244,0)');
 ng.fillStyle=sheen;ng.fillRect(0,sh*.08,sw,sh*.78);
 }
 ng.globalCompositeOperation='source-over';
-}
 // 使用与手指皮肤完全一致的 digitPoint + point 变形映射每个网格顶点
 for(let r=0;r<=rows;r++){
 const fracV=1-r/rows;
@@ -2016,7 +2026,7 @@ const m=(X*vy-Z*uy)/det,n=(Y*vy-W2*uy)/det,o=(Z*ux-X*vx)/det,d=(W2*ux-Y*vx)/det;
 const cx=(pts[a]+pts[b2]+pts[c2])/3,cy=(pts[a+1]+pts[b2+1]+pts[c2+1])/3;
 ctx.save();ctx.beginPath();
 for(const k of [a,b2,c2]){
-const ex=pts[k]-cx,ey=pts[k+1]-cy,add=.55/Math.max(1,Math.hypot(ex,ey));
+const ex=pts[k]-cx,ey=pts[k+1]-cy,add=.50/Math.max(1,Math.hypot(ex,ey));
 if(k===a)ctx.moveTo(pts[k]+ex*add,pts[k+1]+ey*add);
 else ctx.lineTo(pts[k]+ex*add,pts[k+1]+ey*add);
 }
@@ -2031,19 +2041,9 @@ for(let r=0;r<rows;r++){
 const v0=r*dv,v1=(r+1)*dv;
 for(let c=0;c<cols;c++){
 const u0=c*du,u1=(c+1)*du;
-const j=r*stride+c,a=j*2,b2=(j+1)*2,c2=(j+stride)*2,d2=(j+stride+1)*2;
-if(Math.abs((pts[a]+pts[d2])-(pts[b2]+pts[c2]))<1.1 && Math.abs((pts[a+1]+pts[d2+1])-(pts[b2+1]+pts[c2+1]))<1.1){
-const m=(pts[b2]-pts[a]+pts[d2]-pts[c2])/(2*du),n=(pts[b2+1]-pts[a+1]+pts[d2+1]-pts[c2+1])/(2*du);
-const k=(pts[c2]-pts[a]+pts[d2]-pts[b2])/(2*dv),l=(pts[c2+1]-pts[a+1]+pts[d2+1]-pts[b2+1])/(2*dv);
-const ax=(pts[a]+pts[b2]+pts[c2]+pts[d2])*.25-(m*du+k*dv)*.5;
-const ay=(pts[a+1]+pts[b2+1]+pts[c2+1]+pts[d2+1])*.25-(n*du+l*dv)*.5;
-const lx=Math.max(0,u0-1),ly=Math.max(0,v0-1),rw=Math.min(sw,u1+1)-lx,rh=Math.min(sh,v1+1)-ly;
-ctx.save();ctx.transform(m,n,k,l,ax-m*u0-k*v0,ay-n*u0-l*v0);
-ctx.drawImage(nb,lx,ly,rw,rh,lx,ly,rw,rh);ctx.restore();
-}else{
+const j=r*stride+c;
 drawTri(j,j+1,j+stride,u0,v0,u1,v0,u0,v1);
 drawTri(j+stride,j+1,j+stride+1,u0,v1,u1,v0,u1,v1);
-}
 }
 }
 }
