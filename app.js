@@ -173,7 +173,7 @@ class CoatSurface {
 constructor(canvas,cols,rows){
 this.canvas=canvas;this.cols=cols;this.rows=rows;this.inverseIterations=3;
 Object.assign(this,surfaceGrid(cols,rows));
-this.gl=canvas.getContext('webgl',{alpha:true,depth:false,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false});
+this.gl=canvas.getContext('webgl',{alpha:true,depth:false,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:true});
 if(this.gl){
 this.initGL();
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;});
@@ -1711,29 +1711,19 @@ this.tuck=clamp(p.tuck??0,-1,1);
 const pressure=clamp(p.pressure??0), firm=smooth(.52,.98,pressure);
 this.articulated=!p.rest || pressure>.18;
 if(this.articulated){
-const dt=clamp(p.dt??1/60,.001,.075);
 const bearing=smooth(.04,.54,pressure)*(1-.88*this.altitude);
 const targetOpen=(bearing*(.72+.14*firm-.42*this.tuck)-.18*this.altitude)*(1-.22*head)*(1-.65*gripCurl)+.045*breath*(1-this.altitude);
 const targetFlex=clamp(.11+.38*Math.max(0,this.tuck)-.10*Math.max(0,-this.tuck)
 +.14*firm+.36*this.altitude+.10*head+.46*gripCurl-.028*breath*(1-this.altitude),0,1);
-const snap=!this.digitInit || dt>=.07;
-this.digitInit=true;
 this.joints=this.fingers.map((f,i)=>{
-const st=this.digitState[i];
 const side=(i-1.5)*.022*this.dx*bearing;
-const wantAngle=f.splay*targetOpen+side+.036*(this.dx-.45*this.dy)*bearing;
-const wantSlipX=-(11.5+1.8*i)*Math.tanh(this.dx*1.15)*bearing;
-const wantSlipY=-(9.5+1.4*i)*Math.tanh(this.dy*1.15)*bearing;
-const k=snap?1:-Math.expm1(-dt/this.digitLag[i]);
-st.flex+=(targetFlex-st.flex)*k;
-st.open+=(targetOpen-st.open)*k;
-st.angle+=(wantAngle-st.angle)*k;
-st.slipX+=(wantSlipX-st.slipX)*k;
-st.slipY+=(wantSlipY-st.slipY)*k;
-return {co:Math.cos(st.angle),si:Math.sin(st.angle),flex:st.flex,
-first:-.14*st.flex*f.curl+.020*st.open,
-second:-.34*st.flex*f.curl+.040*st.open,wide:.024*bearing,
-slipX:st.slipX,slipY:st.slipY};
+const angle=f.splay*targetOpen+side+.036*(this.dx-.45*this.dy)*bearing;
+const slipX=-(11.5+1.8*i)*Math.tanh(this.dx*1.15)*bearing;
+const slipY=-(9.5+1.4*i)*Math.tanh(this.dy*1.15)*bearing;
+return {co:Math.cos(angle),si:Math.sin(angle),flex:targetFlex,
+first:-.14*targetFlex*f.curl+.020*targetOpen,
+second:-.34*targetFlex*f.curl+.040*targetOpen,wide:.024*bearing,
+slipX,slipY};
 });
 }
 if(this.articulated){
@@ -3121,11 +3111,7 @@ const inputPoint=constrained??(keyboard==='back'?target:operator);
 let desired=0,height=0;
 if(mode==='rest'){desired=heldPressure;}
 else if(mode==='stroke'){
-if(constrained){pad={...constrained};}
-else{
-const trackTau=reduce.matches?.008:.024;
-pad={u:follow(pad.u,target.u,dt,trackTau),v:follow(pad.v,target.v,dt,trackTau)};
-}
+pad=constrained??{...target};
 const backPull=area!=='tail'&&!constrained?smooth(clamp((-vx-.16)/.52)):0;
 const forwardGlide=area!=='tail'&&!constrained?smooth(clamp((vx-.06)/.38)):0;
 height=backPull*.085;
@@ -3178,7 +3164,7 @@ const x=view.x+view.w*pad.u,y=view.y+view.h*pad.v+breathOffsetY;
 const edgeYaw=.42*smooth(clamp((x/w-.75)/.19));
 const motionX=Math.tanh(4.6*vx),motionY=Math.tanh(3.9*vy);
 const targetYaw=edgeYaw+.15*motionX-.050*motionY;
-handYaw=dt<=.002?targetYaw:follow(handYaw,targetYaw,dt,.052);
+handYaw=targetYaw;
 const pose={x,y,pad,coat:onBody?cat:null,dt,pressure,load:cat.state.load,lift:cat.state.lift,depth:onBody?cat.tip.depth:0,altitude,rest,tuck,
 angle:handYaw,motionX,motionY,breath:breathVal,head:headZone,gripCurl};
 let input=null,blend=0;
@@ -3210,8 +3196,7 @@ if(support>0)input=tailContact(tuft,pressure*support);
 }
 }
 }else if(handChange.view)handChange.reset();
-const needFur=onBody && input && input.zone!=='tail' && blend===0 && cat.longCoat && !hand.nailSet;
-cat.draw(view,input,dt,needFur);
+cat.draw(view,input,dt,true);
 if(visible && tail.stroke)blend=poseHands(dt);
 if(tail.amount<.002&&!tail.stroke){tailAnchor=false;returningToBody=false;}
 ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -3221,23 +3206,11 @@ shadowCtx.setTransform(1,0,0,1,0,0);
 shadowCtx.globalCompositeOperation='source-over';
 shadowCtx.clearRect(0,0,sw,sh);
 shadowCtx.imageSmoothingEnabled=true;
-if(needFur){
 shadowCtx.drawImage(layer,0,0,sw,sh);
-}else{
-shadowCtx.setTransform(sw/w,0,0,sh/h,0,0);
-cat.tailPhoto.draw(shadowCtx,view,cat.tail,cat.socket);
-shadowCtx.setTransform(1,0,0,1,0,0);
-shadowCtx.drawImage(cat.body,0,0,sw,sh);
-}
 shadowCtx.globalCompositeOperation='source-in';shadowCtx.fillStyle='#382316';shadowCtx.fillRect(0,0,sw,sh);
 shadowCtx.globalCompositeOperation='source-over';
 ctx.globalAlpha=.29;ctx.drawImage(shadow,view.w*.0018,view.h*.007,w,h);ctx.globalAlpha=1;
-if(needFur){
 ctx.drawImage(layer,0,0,w,h);
-}else{
-cat.tailPhoto.draw(ctx,view,cat.tail,cat.socket);
-ctx.drawImage(cat.body,0,0,w,h);
-}
 if(visible){
 const drawGrip=context=>{
 posedHand.draw(context,view,g=>tailHand.drawSkin(g),0,Math.max(.45,cat.state.load));
@@ -3250,7 +3223,8 @@ blendCtx.setTransform(1,0,0,1,0,0);blendCtx.drawImage(scene,0,0);
 blendCtx.setTransform(dpr,0,0,dpr,0,0);drawGrip(blendCtx);
 }
 if(blend<1){
-posedHand.draw(ctx,view,g=>hand.drawSkin(g),altitude,hand.load);
+if(hand.transition || hand.sleeveDrop>1)posedHand.draw(ctx,view,g=>hand.drawSkin(g),altitude,hand.load);
+else hand.draw(ctx);
 }
 if(blend===1)drawGrip(ctx);
 else if(blend>0){
@@ -3258,7 +3232,7 @@ ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=blend;
 ctx.drawImage(blendLayer,0,0);ctx.restore();
 }
 }
-if(needFur){
+if(onBody && input && input.zone!=='tail' && blend===0 && cat.longCoat && !hand.nailSet){
 furContact.draw(ctx,view,layer,cat,hand,input,altitude);
 }
 if(moonlit)drawMoonlight(ctx,view);
